@@ -34,6 +34,7 @@ beforeAll(async () => {
 }, 120000);
 beforeEach(async () => {
   for (const collection of [
+    'account_credentials',
     'users',
     'projects',
     'feedback',
@@ -705,4 +706,42 @@ it('joins the exact public origin once across browsers without publishing privat
   expect(JSON.stringify(data)).not.toContain('one@example.test');
   expect((await join(b, 'https://www.staging.example.test')).json().projectId).not.toBe(id);
   expect((await join(b, 'file:///test')).statusCode).toBe(422);
+});
+
+it('registers, authenticates and adds only existing usernames without mail', async () => {
+  const auth = (
+    username: string,
+    register = false,
+    password = 'test password for isolated fixtures',
+  ) =>
+    service.app.inject({
+      url: '/v1/auth/account',
+      method: 'POST',
+      payload: { username, register, password, name: username },
+    });
+  const first = await auth('Project_Owner', true);
+  expect(first.statusCode).toBe(200);
+  const owner = first.json() as Login;
+  expect((await auth('project_owner', true)).statusCode).toBe(409);
+  expect((await auth('project_owner', false, 'another incorrect password')).statusCode).toBe(401);
+  expect((await auth('project_owner')).json().user.id).toBe(owner.user.id);
+  const p = project();
+  await command(owner, { type: 'project.save', project: p });
+  await command(owner, feedback(p));
+  const add = {
+    type: 'member.invite',
+    email: 'reviewer1@users.invalid',
+    role: 'reviewer',
+    projectId: p.id,
+  } as const;
+  expect((await command(owner, add)).statusCode).toBe(404);
+  const member = (await auth('reviewer1', true)).json() as Login;
+  expect((await snapshot(member)).projects).toHaveLength(0);
+  expect((await command(owner, add)).statusCode).toBe(200);
+  const db = await snapshot(member);
+  expect(db.feedback).toHaveLength(1);
+  expect(JSON.stringify(db)).not.toMatch(/digest|password|salt/);
+  expect((await command(member, feedback(p))).statusCode).toBe(200);
+  expect((await command(member, add)).statusCode).toBe(403);
+  expect(messages).toHaveLength(0);
 });

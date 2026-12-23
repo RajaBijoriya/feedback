@@ -5,6 +5,7 @@ import type { Mailer } from './mail';
 import type { RealtimeHub } from './realtime';
 import type { Config } from './config';
 import { ApiError } from './errors';
+import { accountSuffix } from '../../shared/accounts';
 import { emailKey } from './auth';
 
 export async function memberProject(db: Database, id: string, user: UserDocument, manage = false) {
@@ -120,11 +121,15 @@ export async function projectCommand(
   if (m.type === 'member.invite' || m.type === 'member.remove' || m.type === 'member.role') {
     const { p, role } = await memberProject(db, m.projectId, user, true),
       email = emailKey(m.email);
+    const direct = email.endsWith(accountSuffix);
     if (
       m.type === 'member.invite' &&
-      (user.email.endsWith('@owner.invalid') || email.endsWith('.invalid'))
+      !direct &&
+      (user.email.endsWith('@owner.invalid') ||
+        user.email.endsWith(accountSuffix) ||
+        email.endsWith('.invalid'))
     )
-      throw new ApiError(403, 'Use a guest code for passwordless projects.');
+      throw new ApiError(403, 'Add a registered username or use a guest code.');
     if (email.endsWith('@guest.invalid') && m.type !== 'member.remove')
       throw new ApiError(403, 'Guests can only be reviewers.');
     const member = p.members.find((x) => x.email === email);
@@ -139,10 +144,12 @@ export async function projectCommand(
       throw new ApiError(403, 'Only the owner can manage manager roles.');
     let removedUserIds: string[] = [];
     if (m.type === 'member.invite') {
-      if (member) throw new ApiError(409, 'This email is already a project member.');
+      if (member) throw new ApiError(409, 'This reviewer is already a project member.');
       if (p.members.length >= 500)
         throw new ApiError(422, 'This project has reached its member limit.');
       const recipient = await db.users.findOne({ email });
+      if (direct && !recipient)
+        throw new ApiError(404, 'Username not found. Ask the member to register first.');
       p.members.push({
         email,
         userId: recipient?.id,
@@ -169,7 +176,7 @@ export async function projectCommand(
     if (!result.modifiedCount)
       throw new ApiError(409, 'Project members changed. Refresh and try again.');
     await hub.publish(p.id, removedUserIds);
-    if (m.type === 'member.invite') {
+    if (m.type === 'member.invite' && !direct) {
       try {
         await mail.send(
           email,

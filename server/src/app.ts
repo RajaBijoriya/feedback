@@ -1,5 +1,6 @@
 import { guestAccess } from './guests';
 import { joinWebsite } from './sites';
+import { accountSession } from './accounts';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -36,7 +37,13 @@ export async function createApp(
     bodyLimit: 512 * 1024,
     logger: options.logger
       ? {
-          redact: ['req.headers.authorization', 'req.body.code', 'req.body.token'],
+          redact: [
+            'req.headers.authorization',
+            'req.body.code',
+            'req.body.token',
+            'req.body.password',
+            'req.body.key',
+          ],
         }
       : false,
     trustProxy: config.proxyHops ? (_address, hop) => hop < config.proxyHops : false,
@@ -166,6 +173,11 @@ export async function createApp(
     await db.db.command({ ping: 1 });
     return { ok: true };
   });
+  app.post(
+    '/v1/auth/account',
+    { bodyLimit: 4096, config: { rateLimit: { max: 15, timeWindow: '15 minutes' } } },
+    async (req) => accountSession(db, config.sessionDays, req.body),
+  );
   app.post(
     '/v1/auth/code',
     { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } },
