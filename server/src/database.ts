@@ -50,6 +50,8 @@ export class Database {
   }
   async initialize() {
     await Promise.all([
+      this.db.collection('guest_codes').createIndex({ digest: 1 }, { unique: true }),
+      this.db.collection('guest_codes').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.users.createIndex({ email: 1 }, { unique: true }),
       this.projects.createIndex({ 'members.userId': 1, 'members.status': 1 }),
       this.projects.createIndex({ 'members.email': 1 }),

@@ -103,6 +103,7 @@ export async function projectCommand(
     const result = await db.projects.deleteOne({ _id: p.id, revision: m.expectedRevision });
     if (!result.deletedCount)
       throw new ApiError(409, 'This project changed. Refresh and try again.');
+    await db.db.collection<{ _id: string }>('guest_codes').deleteOne({ _id: p.id });
     await db.feedback.deleteMany({ projectId: p.id });
     await db.db.collection('local_migrations').deleteMany({ projectId: p.id });
     const files = await db.bucket.find({ 'metadata.projectId': p.id }).toArray();
@@ -116,6 +117,8 @@ export async function projectCommand(
   if (m.type === 'member.invite' || m.type === 'member.remove' || m.type === 'member.role') {
     const { p, role } = await memberProject(db, m.projectId, user, true),
       email = emailKey(m.email);
+    if (email.endsWith('@guest.invalid') && m.type !== 'member.remove')
+      throw new ApiError(403, 'Guests can only be reviewers.');
     const member = p.members.find((x) => x.email === email);
     if (member?.role === 'owner')
       throw new ApiError(403, 'The project owner cannot be removed or reassigned.');

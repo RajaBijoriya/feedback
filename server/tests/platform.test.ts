@@ -568,3 +568,43 @@ describe('project access, collaboration and live delivery', () => {
     expect(created.json().data.authorId).toBe(owner.user.id);
   });
 });
+
+it('admits one guest per code, isolates projects and revokes access', async () => {
+  const owner = await login('guest-owner@example.test'),
+    p = project(),
+    other = project();
+  for (const item of [p, other])
+    expect((await command(owner, { type: 'project.save', project: item })).statusCode).toBe(200);
+  const manage = (u: Login, revoke = false) =>
+    service.app.inject({
+      url: '/v1/guest-codes',
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + u.token },
+      payload: { projectId: p.id, revoke },
+    });
+  const join = (code: string) =>
+    service.app.inject({ url: '/v1/guest-join', method: 'POST', payload: { code, name: 'Sam' } });
+  const old = (await manage(owner)).json().code;
+  expect((await manage(owner, true)).statusCode).toBe(200);
+  expect((await join(old)).statusCode).toBe(403);
+  const code = (await manage(owner)).json().code;
+  expect(code).toMatch(/^[a-f0-9]{32}$/);
+  const results = await Promise.all([join(code), join(code)]);
+  expect(results.map((r) => r.statusCode).sort()).toEqual([200, 403]);
+  const guest = results.find((r) => r.statusCode === 200)!.json() as Login;
+  const db = await snapshot(guest);
+  expect(db.projects.map((v) => v.id)).toEqual([p.id]);
+  expect(JSON.stringify(db)).not.toContain('guest-owner@example.test');
+  expect((await manage(guest)).statusCode).toBe(403);
+  expect((await command(guest, { type: 'project.save', project: project() })).statusCode).toBe(403);
+  expect((await command(guest, feedback(other))).statusCode).toBe(404);
+  expect((await command(guest, feedback(p))).statusCode).toBe(200);
+  expect((await snapshot(owner)).feedback[0].authorId).toBe(guest.user.id);
+  expect(
+    (await command(owner, { type: 'member.remove', projectId: p.id, email: guest.user.email! }))
+      .statusCode,
+  ).toBe(200);
+  expect((await snapshot(guest)).projects).toHaveLength(0);
+  expect((await command(guest, feedback(p))).statusCode).toBe(404);
+});
+

@@ -1,3 +1,4 @@
+import { guestAccess } from './guests';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -184,6 +185,15 @@ export async function createApp(
       };
     },
   );
+  const guests = guestAccess(db, hub, config);
+  app.post('/v1/guest-codes', async (req) =>
+    guests.manage((await authenticated(req.headers)).user, req.body),
+  );
+  app.post(
+    '/v1/guest-join',
+    { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } },
+    async (req) => guests.join(req.body),
+  );
   app.post('/v1/auth/logout', async (req) => {
     const { session } = await authenticated(req.headers);
     await db.sessions.deleteOne({ _id: session._id });
@@ -232,6 +242,17 @@ export async function createApp(
       budget(person);
       reviewers.push(person);
     }
+    if (user.email.endsWith('@guest.invalid')) {
+      for (const p of projects)
+        p.members = p.members
+          .filter((m) => m.status === 'active')
+          .map((m) => ({
+            ...m,
+            email: m.userId === user.id ? user.email : m.userId + '@member.invalid',
+          }));
+      for (const person of reviewers)
+        if (person.id !== user.id) person.email = person.id + '@member.invalid';
+    }
     return databaseSchema.parse({
       version: 1,
       profile: publicDocument(user),
@@ -244,6 +265,12 @@ export async function createApp(
   app.post('/v1/commands', async (req) => {
     const { user } = await authenticated(req.headers),
       m = cloudCommandSchema.parse(req.body);
+    if (
+      user.email.endsWith('@guest.invalid') &&
+      !m.type.startsWith('feedback.') &&
+      !m.type.startsWith('reply.')
+    )
+      throw new ApiError(403, 'Guest access is limited to reviewing feedback.');
     const data =
       m.type.startsWith('feedback.') || m.type.startsWith('reply.')
         ? await feedbackCommand(db, hub, user, m)
@@ -252,6 +279,8 @@ export async function createApp(
   });
   app.post('/v1/migrations/project', async (req) => {
     const { user } = await authenticated(req.headers);
+    if (user.email.endsWith('@guest.invalid'))
+      throw new ApiError(403, 'Only signed-in accounts can import projects.');
     const input = z.object({ project: projectSchema }).parse(req.body);
     return migrateProject(db, hub, mail, config, user, input.project);
   });
@@ -267,6 +296,8 @@ export async function createApp(
           sourceProfile: profileSchema,
         })
         .parse(req.body);
+      if (user.email.endsWith('@guest.invalid'))
+        throw new ApiError(403, 'Only signed-in accounts can import feedback.');
       return migrateFeedback(db, hub, user, input.projectId, input.feedback, input.sourceProfile);
     },
   );

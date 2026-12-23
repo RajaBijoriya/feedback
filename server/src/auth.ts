@@ -15,6 +15,8 @@ export class AuthService {
     return createHmac('sha256', this.config.authSecret).update(`${email}:${code}`).digest('hex');
   }
   async requestCode(rawEmail: string) {
+    if (emailKey(rawEmail).endsWith('@guest.invalid'))
+      throw new ApiError(422, 'Use a valid email address.');
     const email = emailKey(rawEmail),
       now = new Date(),
       code = randomInt(0, 1000000).toString().padStart(6, '0');
@@ -66,6 +68,8 @@ export class AuthService {
     }
   }
   async verify(rawEmail: string, code: string, name: string) {
+    if (emailKey(rawEmail).endsWith('@guest.invalid'))
+      throw new ApiError(422, 'Use a valid email address.');
     const email = emailKey(rawEmail),
       now = new Date();
     const challenge = await this.db.challenges.findOneAndUpdate(

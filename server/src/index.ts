@@ -21,6 +21,7 @@ function diagnosis(error: unknown): string {
   if (error instanceof z.ZodError) {
     const fields: Record<string, string> = {
       nodeEnv: 'NODE_ENV',
+      
       host: 'HOST',
       port: 'PORT',
       proxyHops: 'TRUST_PROXY_HOPS',
