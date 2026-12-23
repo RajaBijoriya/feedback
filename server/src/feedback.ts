@@ -84,8 +84,8 @@ export async function feedbackCommand(
       status: 'open',
       category: m.category,
       priority: m.priority,
-      anchor: { ...a, url: safeUrl(a.url) },
-      metadata: { ...m.metadata, url: safeUrl(m.metadata.url) },
+      anchor: { ...a, url: p.websiteOrigin ? a.pageId : safeUrl(a.url) },
+      metadata: { ...m.metadata, url: p.websiteOrigin ? a.pageId : safeUrl(m.metadata.url) },
       attachments: m.attachments,
       screenshot: m.screenshot,
       replies: [],
@@ -198,6 +198,8 @@ export async function feedbackCommand(
     } else f.replies = f.replies.filter((r) => r.id !== m.replyId);
   }
   if (m.type === 'feedback.reanchor') {
+    if (p.websiteOrigin && f.authorId !== user.id)
+      throw new ApiError(403, 'Only the author can move a public pin.');
     if (
       origin(m.anchor.url) !== f.anchor.origin ||
       pageId(m.anchor.url) !== f.anchor.pageId ||
@@ -205,7 +207,7 @@ export async function feedbackCommand(
       m.anchor.pageId !== f.anchor.pageId
     )
       throw new ApiError(422, 'Reattach feedback on the original project page.');
-    f.anchor = { ...m.anchor, url: safeUrl(m.anchor.url) };
+    f.anchor = { ...m.anchor, url: p.websiteOrigin ? m.anchor.pageId : safeUrl(m.anchor.url) };
     f.activity.push({ id: randomUUID(), authorId: user.id, action: 'reattached', createdAt: now });
   }
   f.updatedAt = now;

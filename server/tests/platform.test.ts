@@ -677,3 +677,32 @@ it('lets an unregistered reviewer own and recover a project without giving guest
     ).statusCode,
   ).toBe(403);
 });
+
+it('joins the exact public origin once across browsers without publishing private reviews or member email', async () => {
+  const a = await login('one@example.test'),
+    b = await login('two@example.test'),
+    p = project();
+  await command(a, { type: 'project.save', project: p });
+  await command(a, feedback(p));
+  const join = (u: Login, origin = p.domains[0]) =>
+    service.app.inject({
+      method: 'POST',
+      url: '/v1/websites/join',
+      headers: { authorization: 'Bearer ' + u.token },
+      payload: { origin },
+    });
+  const [x, y] = await Promise.all([join(a), join(b)]);
+  expect(x.statusCode).toBe(200);
+  expect(y.statusCode).toBe(200);
+  const id = x.json().projectId;
+  expect(id).toBe(y.json().projectId);
+  expect(id).not.toBe(p.id);
+  expect((await join(b)).json().projectId).toBe(id);
+  expect((await command(a, feedback({ ...p, id }))).statusCode).toBe(200);
+  const data = await snapshot(b);
+  expect(data.projects).toHaveLength(1);
+  expect(data.feedback.map((f) => f.projectId)).toEqual([id]);
+  expect(JSON.stringify(data)).not.toContain('one@example.test');
+  expect((await join(b, 'https://www.staging.example.test')).json().projectId).not.toBe(id);
+  expect((await join(b, 'file:///test')).statusCode).toBe(422);
+});

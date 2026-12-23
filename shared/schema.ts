@@ -48,6 +48,7 @@ export const projectSchema = z.object({
   environment: z.enum(['staging', 'development', 'production']),
   status: z.enum(['active', 'archived']),
   ownerId: id.optional(),
+  websiteOrigin: z.string().url().optional(),
   members: z.array(memberSchema).max(500).optional(),
   revision: z.number().int().nonnegative().optional(),
   ...stamp,

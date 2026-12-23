@@ -1,4 +1,5 @@
 import { guestAccess } from './guests';
+import { joinWebsite } from './sites';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -216,6 +217,11 @@ export async function createApp(
     hub.revoke(session._id);
     return { ok: true };
   });
+  app.post(
+    '/v1/websites/join',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (req) => joinWebsite(db, (await authenticated(req.headers)).user, req.body),
+  );
   app.get('/v1/snapshot', async (req) => {
     const { user } = await authenticated(req.headers);
     let size = 0;
@@ -231,6 +237,7 @@ export async function createApp(
     for await (const p of db.projects
       .find({ members: { $elemMatch: { userId: user.id, status: 'active' } } })
       .limit(1001)) {
+      if (p.websiteOrigin) p.members = p.members.filter((member) => member.userId === user.id);
       budget(p);
       projects.push(p);
     }
@@ -253,8 +260,13 @@ export async function createApp(
       ...projects.flatMap((p) => p.members.flatMap((m) => (m.userId ? [m.userId] : []))),
       ...feedback.flatMap((f) => [f.authorId, ...f.replies.map((r) => r.authorId)]),
     ]);
+    const privateMembers = new Set([
+      user.id,
+      ...projects.filter((p) => !p.websiteOrigin).flatMap((p) => p.members.map((m) => m.userId)),
+    ]);
     const reviewers: UserDocument[] = [];
     for await (const person of db.users.find({ _id: { $in: [...userIds] } })) {
+      if (!privateMembers.has(person.id)) person.email = person.id + '@member.invalid';
       budget(person);
       reviewers.push(person);
     }
