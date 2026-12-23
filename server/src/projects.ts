@@ -100,7 +100,10 @@ export async function projectCommand(
   if (m.type === 'project.delete') {
     const { p, role } = await memberProject(db, m.id, user, true);
     if (role !== 'owner') throw new ApiError(403, 'Only the owner can delete a project.');
-    const result = await db.projects.deleteOne({ _id: p.id, revision: m.expectedRevision });
+    const result = await db.projects.deleteOne({
+      _id: p.id,
+      revision: m.expectedRevision,
+    });
     if (!result.deletedCount)
       throw new ApiError(409, 'This project changed. Refresh and try again.');
     await db.db.collection<{ _id: string }>('guest_codes').deleteOne({ _id: p.id });
@@ -117,6 +120,11 @@ export async function projectCommand(
   if (m.type === 'member.invite' || m.type === 'member.remove' || m.type === 'member.role') {
     const { p, role } = await memberProject(db, m.projectId, user, true),
       email = emailKey(m.email);
+    if (
+      m.type === 'member.invite' &&
+      (user.email.endsWith('@owner.invalid') || email.endsWith('.invalid'))
+    )
+      throw new ApiError(403, 'Use a guest code for passwordless projects.');
     if (email.endsWith('@guest.invalid') && m.type !== 'member.remove')
       throw new ApiError(403, 'Guests can only be reviewers.');
     const member = p.members.find((x) => x.email === email);
@@ -181,7 +189,12 @@ export async function projectCommand(
     await db.users.updateOne({ _id: user.id }, { $set: { name: m.name, updatedAt: now } });
     await db.projects.updateMany(
       { 'members.userId': user.id },
-      { $set: { 'members.$[member].name': m.name, 'members.$[member].updatedAt': now } },
+      {
+        $set: {
+          'members.$[member].name': m.name,
+          'members.$[member].updatedAt': now,
+        },
+      },
       { arrayFilters: [{ 'member.userId': user.id }] },
     );
     hub.refreshUser(user.id);

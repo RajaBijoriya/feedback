@@ -52,12 +52,24 @@ export function guestAccess(db: Database, hub: RealtimeHub, config: Config) {
     const id = randomUUID(),
       email = id + '@guest.invalid',
       display = name + ' (guest)';
-    const user = { _id: id, id, email, name: display, createdAt: stamp, updatedAt: stamp };
+    const user = {
+      _id: id,
+      id,
+      email,
+      name: display,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
     const token = randomBytes(32).toString('base64url'),
       expiresAt = new Date(now.getTime() + config.sessionDays * 86400000);
     await db.users.insertOne(user);
     try {
-      await db.sessions.insertOne({ _id: tokenHash(token), userId: id, createdAt: now, expiresAt });
+      await db.sessions.insertOne({
+        _id: tokenHash(token),
+        userId: id,
+        createdAt: now,
+        expiresAt,
+      });
       const result = await db.projects.updateOne(
         {
           _id: invite._id,
@@ -101,5 +113,53 @@ export function guestAccess(db: Database, hub: RealtimeHub, config: Config) {
       user: { id, email, name: display, createdAt: stamp, updatedAt: stamp },
     };
   }
-  return { manage, join };
+  // A private device key is independent of the one-time codes given to reviewers.
+  async function owner(body: unknown) {
+    const { key, name, create } = z
+      .object({
+        key: z.string().regex(/^[a-f0-9]{64}$/),
+        name: z.string().trim().min(1).max(80),
+        create: z.boolean(),
+      })
+      .parse(body);
+    const email = tokenHash('owner:' + key).slice(0, 48) + '@owner.invalid';
+    const now = new Date(),
+      stamp = now.toISOString(),
+      id = randomUUID();
+    const user = await db.users.findOneAndUpdate(
+      { email },
+      {
+        $setOnInsert: {
+          _id: id,
+          id,
+          email,
+          name,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+      { upsert: create, returnDocument: 'after' },
+    );
+    if (!user) throw new ApiError(403, 'Owner key not recognized on this workspace.');
+    const token = randomBytes(32).toString('base64url'),
+      expiresAt = new Date(now.getTime() + config.sessionDays * 86400000);
+    await db.sessions.insertOne({
+      _id: tokenHash(token),
+      userId: user.id,
+      createdAt: now,
+      expiresAt,
+    });
+    return {
+      token,
+      expiresAt: expiresAt.toISOString(),
+      user: {
+        id: user.id,
+        name: user.name,
+        email,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+    };
+  }
+  return { manage, join, owner };
 }

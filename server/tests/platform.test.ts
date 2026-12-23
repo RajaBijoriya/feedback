@@ -75,7 +75,11 @@ async function login(email: string, name = 'Reviewer') {
     remoteAddress,
   });
   expect(verified.statusCode).toBe(200);
-  return verified.json() as { token: string; expiresAt: string; user: ReviewerProfile };
+  return verified.json() as {
+    token: string;
+    expiresAt: string;
+    user: ReviewerProfile;
+  };
 }
 type Login = Awaited<ReturnType<typeof login>>;
 it('reconciles changes and revocation across separate serverless instances', async () => {
@@ -133,7 +137,11 @@ it('reconciles changes and revocation across separate serverless instances', asy
       payload: Buffer.alloc(4194305, 65),
     });
     expect(upload.statusCode).toBe(413);
-    await service.app.inject({ method: 'POST', url: '/v1/auth/logout', headers });
+    await service.app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers,
+    });
     expect((await other.app.inject({ url: '/v1/sync', headers })).statusCode).toBe(401);
   } finally {
     await other.app.close();
@@ -539,8 +547,13 @@ describe('project access, collaboration and live delivery', () => {
       ).statusCode,
     ).toBe(404);
     expect(
-      (await command(owner, { type: 'feedback.delete', id: f.id, expectedRevision: f.revision! }))
-        .statusCode,
+      (
+        await command(owner, {
+          type: 'feedback.delete',
+          id: f.id,
+          expectedRevision: f.revision!,
+        })
+      ).statusCode,
     ).toBe(200);
     expect(await service.db.bucket.find({ 'metadata.publicId': assetId }).next()).toBeNull();
   });
@@ -583,7 +596,11 @@ it('admits one guest per code, isolates projects and revokes access', async () =
       payload: { projectId: p.id, revoke },
     });
   const join = (code: string) =>
-    service.app.inject({ url: '/v1/guest-join', method: 'POST', payload: { code, name: 'Sam' } });
+    service.app.inject({
+      url: '/v1/guest-join',
+      method: 'POST',
+      payload: { code, name: 'Sam' },
+    });
   const old = (await manage(owner)).json().code;
   expect((await manage(owner, true)).statusCode).toBe(200);
   expect((await join(old)).statusCode).toBe(403);
@@ -601,10 +618,62 @@ it('admits one guest per code, isolates projects and revokes access', async () =
   expect((await command(guest, feedback(p))).statusCode).toBe(200);
   expect((await snapshot(owner)).feedback[0].authorId).toBe(guest.user.id);
   expect(
-    (await command(owner, { type: 'member.remove', projectId: p.id, email: guest.user.email! }))
-      .statusCode,
+    (
+      await command(owner, {
+        type: 'member.remove',
+        projectId: p.id,
+        email: guest.user.email!,
+      })
+    ).statusCode,
   ).toBe(200);
   expect((await snapshot(guest)).projects).toHaveLength(0);
   expect((await command(guest, feedback(p))).statusCode).toBe(404);
 });
 
+it('lets an unregistered reviewer own and recover a project without giving guests ownership', async () => {
+  const key = randomUUID().replaceAll('-', '').repeat(2);
+  const open = (key: string, create = false) =>
+    service.app.inject({
+      method: 'POST',
+      url: '/v1/reviewer-owner',
+      payload: { key, create, name: 'Reviewer owner' },
+    });
+  const response = await open(key, true);
+  expect(response.statusCode).toBe(200);
+  const owner = response.json() as Login;
+  const p = project();
+  expect((await command(owner, { type: 'project.save', project: p })).statusCode).toBe(200);
+  expect((await command(owner, feedback(p))).statusCode).toBe(200);
+  const code = (
+    await service.app.inject({
+      method: 'POST',
+      url: '/v1/guest-codes',
+      headers: { authorization: 'Bearer ' + owner.token },
+      payload: { projectId: p.id, revoke: false },
+    })
+  ).json().code;
+  const guest = (
+    await service.app.inject({
+      method: 'POST',
+      url: '/v1/guest-join',
+      payload: { code, name: 'Visitor' },
+    })
+  ).json() as Login;
+  const data = await snapshot(guest);
+  expect(data.feedback[0].projectId).toBe(p.id);
+  expect(JSON.stringify(data)).not.toContain(key);
+  expect((await open('a'.repeat(64))).statusCode).toBe(403);
+  const recovered = (await open(key)).json() as Login;
+  expect(recovered.user.id).toBe(owner.user.id);
+  expect((await snapshot(recovered)).projects[0].ownerId).toBe(owner.user.id);
+  expect(
+    (
+      await command(owner, {
+        type: 'member.invite',
+        projectId: p.id,
+        email: 'test@example.test',
+        role: 'reviewer',
+      })
+    ).statusCode,
+  ).toBe(403);
+});

@@ -15,17 +15,24 @@ export class AuthService {
     return createHmac('sha256', this.config.authSecret).update(`${email}:${code}`).digest('hex');
   }
   async requestCode(rawEmail: string) {
-    if (emailKey(rawEmail).endsWith('@guest.invalid'))
+    if (emailKey(rawEmail).endsWith('.invalid'))
       throw new ApiError(422, 'Use a valid email address.');
     const email = emailKey(rawEmail),
       now = new Date(),
       code = randomInt(0, 1000000).toString().padStart(6, '0');
     const bucket = `${email}:${Math.floor(now.getTime() / 3600000)}`;
     const limit = await this.db.db
-      .collection<{ _id: string; count: number; expiresAt: Date }>('auth_email_limits')
+      .collection<{
+        _id: string;
+        count: number;
+        expiresAt: Date;
+      }>('auth_email_limits')
       .findOneAndUpdate(
         { _id: bucket },
-        { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date(now.getTime() + 7200000) } },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { expiresAt: new Date(now.getTime() + 7200000) },
+        },
         { upsert: true, returnDocument: 'after' },
       );
     if (!limit || limit.count > 10) return;
@@ -60,7 +67,10 @@ export class AuthService {
         `Your FeedbackHub sign-in code is ${code}. It expires in 10 minutes. If you did not request it, ignore this email. Never share this code.`,
       );
     } catch {
-      await this.db.challenges.deleteOne({ _id: email, hash: this.codeHash(email, code) });
+      await this.db.challenges.deleteOne({
+        _id: email,
+        hash: this.codeHash(email, code),
+      });
       throw new ApiError(
         503,
         'Sign-in email could not be delivered. Ask the workspace administrator to check the email service.',
@@ -68,7 +78,7 @@ export class AuthService {
     }
   }
   async verify(rawEmail: string, code: string, name: string) {
-    if (emailKey(rawEmail).endsWith('@guest.invalid'))
+    if (emailKey(rawEmail).endsWith('.invalid'))
       throw new ApiError(422, 'Use a valid email address.');
     const email = emailKey(rawEmail),
       now = new Date();
@@ -90,7 +100,16 @@ export class AuthService {
       id = randomUUID();
     let user = await this.db.users.findOneAndUpdate(
       { email },
-      { $setOnInsert: { _id: id, id, email, name, createdAt: stamp, updatedAt: stamp } },
+      {
+        $setOnInsert: {
+          _id: id,
+          id,
+          email,
+          name,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
       { upsert: true, returnDocument: 'after' },
     );
     if (!user) throw new ApiError(500, 'Could not create your reviewer profile.');

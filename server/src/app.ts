@@ -34,7 +34,9 @@ export async function createApp(
   const app = Fastify({
     bodyLimit: 512 * 1024,
     logger: options.logger
-      ? { redact: ['req.headers.authorization', 'req.body.code', 'req.body.token'] }
+      ? {
+          redact: ['req.headers.authorization', 'req.body.code', 'req.body.token'],
+        }
       : false,
     trustProxy: config.proxyHops ? (_address, hop) => hop < config.proxyHops : false,
   });
@@ -78,9 +80,9 @@ export async function createApp(
   );
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError)
-      return reply
-        .code(422)
-        .send({ message: 'Some fields are invalid. Check the entered values and try again.' });
+      return reply.code(422).send({
+        message: 'Some fields are invalid. Check the entered values and try again.',
+      });
     if (error instanceof ApiError)
       return reply.code(error.statusCode).send({ message: error.message });
     const code = (error as { statusCode?: number }).statusCode;
@@ -94,9 +96,9 @@ export async function createApp(
               : 'The request could not be processed.',
       });
     app.log.error({ err: error }, 'Request failed');
-    return reply
-      .code(500)
-      .send({ message: 'FeedbackHub could not complete the request. Try again later.' });
+    return reply.code(500).send({
+      message: 'FeedbackHub could not complete the request. Try again later.',
+    });
   });
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -130,7 +132,14 @@ export async function createApp(
     const feedback = await db.feedback
       .find(
         { projectId: { $in: projects.map((p) => p._id) } },
-        { projection: { _id: 1, revision: 1, authorId: 1, 'replies.authorId': 1 } },
+        {
+          projection: {
+            _id: 1,
+            revision: 1,
+            authorId: 1,
+            'replies.authorId': 1,
+          },
+        },
       )
       .sort({ _id: 1 })
       .limit(5001)
@@ -174,7 +183,9 @@ export async function createApp(
       const input = verifySchema.parse(req.body),
         result = await auth.verify(input.email, input.code, input.name);
       const projects = await db.projects
-        .find({ members: { $elemMatch: { userId: result.user.id, status: 'active' } } })
+        .find({
+          members: { $elemMatch: { userId: result.user.id, status: 'active' } },
+        })
         .project<{ id: string }>({ id: 1 })
         .toArray();
       for (const p of projects) await hub.publish(p.id);
@@ -186,6 +197,11 @@ export async function createApp(
     },
   );
   const guests = guestAccess(db, hub, config);
+  app.post(
+    '/v1/reviewer-owner',
+    { config: { rateLimit: { max: 8, timeWindow: '15 minutes' } } },
+    async (req) => guests.owner(req.body),
+  );
   app.post('/v1/guest-codes', async (req) =>
     guests.manage((await authenticated(req.headers)).user, req.body),
   );
@@ -336,7 +352,12 @@ export async function createApp(
         };
       }
       const stream = db.bucket.openUploadStream(input.name, {
-        metadata: { publicId: input.id, projectId: p.id, ownerId: user.id, type: input.type },
+        metadata: {
+          publicId: input.id,
+          projectId: p.id,
+          ownerId: user.id,
+          type: input.type,
+        },
       });
       stream.end(bytes);
       await once(stream, 'finish');
