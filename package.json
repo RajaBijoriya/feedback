@@ -1,0 +1,29 @@
+{
+  "name": "feedbackhub-platform",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "workspaces": [
+    "browser-extension",
+    "server"
+  ],
+  "scripts": {
+    "check": "npm --workspace server run check && npm --workspace browser-extension run check",
+    "test": "npm --workspace server test && npm --workspace browser-extension test",
+    "dev:api": "npm --workspace server run dev",
+    "build": "npm --workspace server run build && npm --workspace browser-extension run build",
+    "package:extension": "node browser-extension/scripts/package.mjs",
+    "dev:inbox": "npm --workspace server run dev:inbox",
+    "local:start": "node scripts/start-local.mjs"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "prettier": "^3.6.2"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+browser-extension/dist/
+test-results/
+playwright-report/
+*.log
+server/dist/
+server/.env
+.env
+*.local
+artifacts/
+.mongodb-binaries/
+.runtime/
