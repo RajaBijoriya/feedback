@@ -719,6 +719,9 @@ it('registers, authenticates and adds only existing usernames without mail', asy
       method: 'POST',
       payload: { username, register, password, name: username },
     });
+  expect((await auth('too_short', true, '12345')).statusCode).toBe(422);
+  expect((await auth('short_ok', true, '123456')).statusCode).toBe(200);
+  expect((await auth('short_ok', false, '123456')).statusCode).toBe(200);
   const first = await auth('Project_Owner', true);
   expect(first.statusCode).toBe(200);
   const owner = first.json() as Login;

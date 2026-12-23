@@ -7,7 +7,7 @@ export const usernameSchema = z
 export const accountSchema = z
   .object({
     username: usernameSchema,
-    password: z.string().min(15).max(256),
+    password: z.string().min(6).max(256),
     register: z.boolean(),
     name: z.string().trim().min(1).max(80).optional(),
   })
